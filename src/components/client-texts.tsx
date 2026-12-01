@@ -6,7 +6,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { applyMakeGood, markSuggestionSent, requestClientHelp, requestTextSync } from "@/lib/actions/texts";
+import { applyMakeGood, markSuggestionSent, skipSuggestion, requestClientHelp, requestTextSync } from "@/lib/actions/texts";
 import { money, smsHref, telHref } from "@/lib/format";
 import { GOAL_LABEL, type Suggestion, type SuggestionGoal } from "@/lib/suggestions";
 import { dateOfInstant, fmtDateLong, fmtDateShort, todayYmd } from "@/lib/time";
@@ -94,6 +94,8 @@ export function SuggestionSheet({ s, onClose }: { s: Suggestion; onClose: () => 
   const [text, setText] = useState(s.text);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [skipping, setSkipping] = useState(false);
+  const [reason, setReason] = useState("");
   const first = s.name.split(/\s+/)[0];
   const isCall = s.goal === "call";
   return (
@@ -147,6 +149,44 @@ export function SuggestionSheet({ s, onClose }: { s: Suggestion; onClose: () => 
         <p className="text-xs text-faint">
           {isCall ? "Call them or send the text, then mark it done." : "Sent it from your phone? The next sync sees it and clears this on its own."}
         </p>
+        {skipping ? (
+          <div className="flex flex-col gap-2 border-t border-line pt-4">
+            <label className="block">
+              <span className="label block mb-1.5">Why not? (optional)</span>
+              <input
+                className="input"
+                autoFocus
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder={`Saved to ${first}'s profile so the next draft knows`}
+              />
+            </label>
+            <div className="flex gap-2">
+              <button
+                className="btn"
+                disabled={pending}
+                onClick={async () => {
+                  setError(null);
+                  setPending(true);
+                  const res = await skipSuggestion(s.customerId, s.goal, reason);
+                  setPending(false);
+                  if (!res.ok) return setError(res.error);
+                  onClose();
+                  router.refresh();
+                }}
+              >
+                {pending ? <Busy>Saving…</Busy> : "Skip this one"}
+              </button>
+              <button className="btn btn-ghost" disabled={pending} onClick={() => setSkipping(false)}>
+                Keep it
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button className="btn btn-ghost self-start text-ink-2" onClick={() => setSkipping(true)}>
+            Don&apos;t {isCall ? "call" : "send this"}
+          </button>
+        )}
       </div>
     </Sheet>
   );

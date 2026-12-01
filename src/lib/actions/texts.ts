@@ -6,7 +6,7 @@ import { getRole, ownerOnly } from "@/lib/auth";
 import { logOutreach } from "@/lib/actions/relations";
 import { createClient } from "@/lib/supabase/server";
 import { todayYmd } from "@/lib/time";
-import type { SuggestionGoal } from "@/lib/suggestions";
+import { GOAL_LABEL, type SuggestionGoal } from "@/lib/suggestions";
 import type { HelpResult } from "@/lib/types";
 import type { ActionResult } from "./appointments";
 
@@ -73,6 +73,23 @@ export async function requestTextSync(): Promise<ActionResult> {
   if (error) return { ok: false, error: error.message };
   revalidatePath("/", "layout");
   return { ok: true, id: data.id };
+}
+
+/**
+ * "Don't send this" on a drafted follow-up: Tyler passes on the suggestion, optionally saying why.
+ * The reason lands in the client's reach-out log (shown on their profile, read by the next draft)
+ * as a bare note, so it doesn't count as contacting them; the draft is cleared.
+ */
+export async function skipSuggestion(customerId: string, goal: SuggestionGoal, reason: string): Promise<ActionResult> {
+  if ((await getRole()) !== "owner") return { ok: false, error: "Only the owner can do this." };
+  const why = reason.trim().slice(0, 300);
+  const logged = await logOutreach({ customerId, outcome: "note", note: `Skipped the suggested ${GOAL_LABEL[goal].toLowerCase()}${why ? `: ${why}` : ""}` });
+  if (!logged.ok) return logged;
+  const db = await createClient();
+  const { error } = await db.from("customer_insights").update({ suggestion_done_at: new Date().toISOString() }).eq("customer_id", customerId);
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/", "layout");
+  return { ok: true, id: customerId };
 }
 
 /**
