@@ -1,7 +1,7 @@
 // Runnable check for the proactive-ask selection: `node scripts/client-texts/summarize.check.mjs`
 // Pins when a client with no new texts still gets a drafted review or rebook text.
 import assert from "node:assert";
-import { money, proactiveGoal, schedule } from "./summarize.mjs";
+import { money, proactiveGoal, schedule, standing } from "./summarize.mjs";
 
 const T = "2026-10-20";
 const base = { archived: false, outreach_status: "active", resume_on: null, last_contacted_on: null, review_asked_on: null, review_left_on: null };
@@ -54,5 +54,13 @@ assert.match(money({ ledger: [{ kind: "charge", amount: -60, method: null, occur
 assert.equal(money({ ledger: [] }), "balance even; no payments on record");
 // An unpaid visit is named, so a draft can say "we'll grab it next visit" about the right day.
 assert.match(money({ ledger: [{ kind: "charge", amount: -145, method: null, occurred_on: "2026-11-24", appointment_id: "a" }, { kind: "charge", amount: -250, method: null, occurred_on: "2026-11-10", appointment_id: "b" }, { kind: "payment", amount: 250, method: "cash", occurred_on: "2026-11-10", appointment_id: "b" }] }), /^owes \$145 \(not yet collected for the visit on 2026-11-24\); last payment \$250 by cash/);
+
+// Standing: a contact with no finished job is a prospect (Tom Eiseman, quoted only, got a review
+// ask), and unanswered texts are counted so a third identical nudge doesn't go out.
+const msg = (from_me, d) => ({ from_me, sent_at: `${d}T16:00:00Z` });
+assert.match(standing({ appts: [], ledger: [], thread: [] }), /^prospect: no completed detail, no payment and nothing booked in the CRM\. .*; no texts with them at all$/);
+assert.match(standing({ appts: [{ status: "cancelled", date: "2026-10-01" }], ledger: [], thread: [msg(true, "2026-10-20"), msg(true, "2026-07-01")] }), /^prospect: .*Tyler's last 2 texts got no reply \(latest 2026-10-20\); they have never texted back$/);
+assert.match(standing({ appts: [{ status: "scheduled", date: "2026-12-05" }], ledger: [], thread: [msg(false, "2026-11-30")] }), /^new customer: a first visit is booked, none completed yet; they texted last \(2026-11-30\)$/);
+assert.match(standing({ appts: [{ status: "completed", date: "2026-11-15" }, { status: "completed", date: "2026-08-01" }], ledger: [], thread: [msg(true, "2026-11-16"), msg(false, "2026-11-15")] }), /^customer: 2 completed details in the CRM \(first 2026-08-01, last 2026-11-15\); Tyler's last 1 text got no reply \(latest 2026-11-16\)$/);
 
 console.log("summarize.check.mjs ok");

@@ -3,7 +3,9 @@
 // visits, balance, vehicles, addresses, open reminders) so the drafted text matches the calendar,
 // and save the "What we know" card and a drafted next text to customer_insights. A card is out of
 // date when there are newer texts, or a one-off detail was completed / a non-plan visit booked /
-// any visit cancelled since it was written. Otherwise nothing runs (no credits).
+// any visit cancelled since it was written, or their record changed (an edit to the client, a
+// staff note, a logged reach-out, a reminder, a lead), or its unsent draft is two weeks old.
+// Otherwise nothing runs (no credits).
 // Called by run.mjs. Claude runs isolated: no tools, no MCP servers, no user/plugin settings,
 // empty working dir.
 import { spawnSync } from "node:child_process";
@@ -73,6 +75,9 @@ const SYSTEM = `You read the text messages between Tyler, who owns Buffer Bros (
 Rules:
 - Use only what the texts and the record say. Never guess or invent; leave out anything not stated.
 - The Schedule block is the dashboard's calendar and is the truth about what is booked, when, and who is coming. Cross-check every text against it: if a visit is booked, name that exact day and time (never a different one); if they are on a plan, describe its rhythm exactly as the Schedule says (every week / every 2 weeks / every 4 weeks, which weekday, what time) and never ask them to rebook; if the texts asked to move or cancel a visit and the Schedule still shows the old time, that is an open item for Tyler, not something to confirm to the customer; if the Schedule shows a different time than the texts last agreed, a text confirming the new time is the right next step. Never offer a specific new date or time that is not already on the Schedule.
+- The Standing block says who this person is to the business, from the CRM's own job history. A "prospect" has never had a detail: never thank them for work, never say "again" or "still looking good", never ask for a review, and never use "rebook". The right move for a prospect is whatever the notes, lead record and texts say is open (a quote they are thinking about, a call Tyler promised, a date they said they'd be back), or "none". Only treat a prospect as a past customer when the notes or texts plainly show a finished job from before the CRM, and then say so in the summary.
+- Read everything before choosing: the client's notes, staff notes, the reach-out log, the lead record, open reminders and the last draft. If the notes say how or when they want to be contacted (call, not text; after a date), follow that. If an open reminder contradicts the record (a review ask for someone with no detail), say so in next_step.
+- Do not repeat yourself. "Last draft" is what you suggested before and whether Tyler sent it. If he sent it and they have not answered, do not write the same ask again. If Standing says their last 2 or more texts from Tyler got no reply, another nudge is only right after a real gap (about a month) or a real reason (season starting, a date they gave); otherwise choose "none" with a later send_on in mind, or "call".
 - The Money block is their balance: a credit means they have prepaid, so never ask them to pay; an amount owed may get one gentle mention only if the texts show Tyler has not already asked.
 - If "Other contacts on this account" is listed, more than one person texts Tyler about the same cars (a spouse, an assistant). Read both threads as one relationship: what one of them agreed to or asked for counts for the account. In the summary and open items say who said what. Write the suggested text to whoever the open conversation is with (usually whoever texted last about it) and start it with that person's first name.
 - A past job's completion_note that starts "Partial visit" means only some of the booked vehicles were done that day and the price was lowered to match. That is normal, not a problem to apologize for. The plan and its later visits are unchanged.
@@ -85,9 +90,9 @@ Rules:
 - suggestion: the single most useful text Tyler could send this customer next. Use the Timing block.
   goal:
   - "reply": they asked or said something that still needs Tyler's answer.
-  - "rebook": nothing is booked and it's time to come back (past their usual gap, a plan lapsed, visits were cancelled, or they just haven't been on the schedule in a while). When it fits naturally, invite them onto a recurring plan (weekly, every other week, or monthly) so they stay booked without thinking about it.
-  - "review": they have had a detail done and haven't left a Google review. Best a day or two after a fresh detail, but any happy past customer who never reviewed is worth one gentle ask. If they were asked before, only nudge again if it was over a month ago, and gently.
-  - "check_in": a seasonal resident coming back, or a relationship going quiet.
+  - "rebook": a past customer with nothing booked and it's time to come back (past their usual gap, a plan lapsed, visits were cancelled, or they just haven't been on the schedule in a while). When it fits naturally, invite them onto a recurring plan (weekly, every other week, or monthly) so they stay booked without thinking about it.
+  - "review": Standing shows a completed detail (or the texts plainly show a finished job) and they haven't left a Google review. Never for a prospect. Best a day or two after a fresh detail, but any happy past customer who never reviewed is worth one gentle ask. If they were asked before, only nudge again if it was over a month ago, and gently.
+  - "check_in": a seasonal resident coming back, a relationship going quiet, or a prospect with something still open (a quote, a promised follow-up).
   - "call": a call would land better than a text — an unhappy or at-risk customer, a complaint to smooth over, something that needs a real back-and-forth. This only flags that calling is the better move; you STILL write a full text below as the fallback.
   - "none": they have a visit booked and nothing is pending, Tyler texted them very recently, they declined, or they're do_not_contact.
   send_on: YYYY-MM-DD. Today if it fits now; otherwise the best future day (when they're due again, back in town, or a day or two after a detail for a review).
@@ -113,6 +118,28 @@ export function proactiveGoal(c, { lastDetail, hasNextVisit, hasOpenReviewRemind
   if (!hasNextVisit && c.outreach_status === "active" && (lastDetail || c.last_contacted_on) && since(lastDetail) >= 30 && since(c.last_contacted_on) >= 30) return "rebook";
   if (c.resume_on && c.resume_on <= today && since(c.last_contacted_on) >= 14) return "check_in"; // their date arrived
   return null;
+}
+
+/** Who this person is to the business, from the record itself, so a draft can never thank a
+ *  prospect for a detail that didn't happen: customer vs prospect, and whether Tyler's recent
+ *  texts are going unanswered. `thread` is newest first. Pure; pinned by summarize.check.mjs. */
+export function standing({ appts, ledger, thread }) {
+  const done = appts.filter((a) => a.status === "completed").map((a) => a.date).sort();
+  const booked = appts.some((a) => a.status === "scheduled");
+  const paid = ledger.some((e) => e.kind === "payment");
+  const who = done.length
+    ? `customer: ${done.length} completed detail${done.length === 1 ? "" : "s"} in the CRM (first ${done[0]}, last ${done.at(-1)})`
+    : booked
+      ? "new customer: a first visit is booked, none completed yet"
+      : `prospect: no completed detail${paid ? "" : ", no payment"} and nothing booked in the CRM. They have never been serviced as far as the record shows`;
+  const i = thread.findIndex((m) => !m.from_me);
+  const streak = i < 0 ? thread.length : i; // Tyler's texts since they last wrote
+  const talk = !thread.length
+    ? "no texts with them at all"
+    : streak === 0
+      ? `they texted last (${day(thread[0].sent_at)})`
+      : `Tyler's last ${streak} text${streak === 1 ? "" : "s"} got no reply (latest ${day(thread[0].sent_at)})${i < 0 ? "; they have never texted back" : ""}`;
+  return `${who}; ${talk}`;
 }
 
 /** Plain-English timing facts Claude needs to pick when (and whether) to text. */
@@ -207,8 +234,8 @@ export const workerNames = async (call) => new Map((await getAll(call, "employee
 /** Everything the dashboard knows about one customer, in prompt form: timing, the calendar,
  *  money, open reminders, the CRM record with past jobs, and the latest 200 texts. */
 export async function customerBrief(call, customerId, workerName) {
-  const [[c], vehicles, appts, plans, thread, ledger, reminders, contacts] = await Promise.all([
-    call(`customers?id=eq.${customerId}&select=name,email,addresses,site_notes,notes,tags,outreach_status,resume_on,last_contacted_on,review_asked_on,review_left_on,acquired_via`),
+  const [[c], vehicles, appts, plans, thread, ledger, reminders, contacts, staffNotes, outreach, leads, [prev]] = await Promise.all([
+    call(`customers?id=eq.${customerId}&select=name,email,created_at,addresses,site_notes,notes,tags,outreach_status,resume_on,last_contacted_on,review_asked_on,review_left_on,acquired_via`),
     call(`vehicles?customer_id=eq.${customerId}&select=kind,year,make,model,color,size_id,length_ft,notes`),
     call(`appointments?customer_id=eq.${customerId}&select=date,start_min,duration_min,status,service_name,size_label,addons,price,address,notes,completion_note,employee_id,plan_id,source&order=date.desc&limit=30`),
     call(`plans?customer_id=eq.${customerId}&select=id,cadence,interval_days,status,per_visit_price,preferred_dow,preferred_min,duration_min,employee_id,starts_on,ends_on,billing_note,notes`),
@@ -216,6 +243,10 @@ export async function customerBrief(call, customerId, workerName) {
     call(`ledger_entries?customer_id=eq.${customerId}&select=kind,amount,method,occurred_on,memo,appointment_id`),
     call(`reminders?customer_id=eq.${customerId}&done_at=is.null&select=due_on,title,body`),
     call(`customer_contacts?customer_id=eq.${customerId}&select=id,name,relation,phone,notes`),
+    call(`customer_notes?customer_id=eq.${customerId}&select=created_at,author_name,body&order=created_at.desc&limit=20`),
+    call(`outreach_log?customer_id=eq.${customerId}&select=occurred_on,outcome,note&order=occurred_on.desc&limit=20`),
+    call(`leads?customer_id=eq.${customerId}&select=created_at,kind,channel,status,lost_reason,est_value,contacted_at,follow_up_on,notes`),
+    call(`customer_insights?customer_id=eq.${customerId}&select=updated_at,suggestion_goal,suggestion_text,suggest_on,suggestion_done_at`),
   ]);
   if (!c) throw new Error(`customer ${customerId} not found`);
   const first = c.name.split(/\s+/)[0];
@@ -225,6 +256,7 @@ export async function customerBrief(call, customerId, workerName) {
     const them = other.get(m.contact_id);
     return m.from_me ? (them ? `Tyler (to ${them})` : contacts.length ? `Tyler (to ${first})` : "Tyler") : them ?? first;
   };
+  const stand = standing({ appts, ledger, thread }); // before the thread is flipped oldest-first
   const lines = thread
     .reverse()
     .map((m) => `${stamp(m.sent_at)} ${speaker(m)}: ${(m.body ?? "").slice(0, 1000)}${m.has_attachment ? " [photo or file]" : ""}`);
@@ -232,6 +264,7 @@ export async function customerBrief(call, customerId, workerName) {
   const recent = appts.filter((a) => a.date < today || a.status !== "scheduled").map(({ date, start_min, status, service_name, size_label, addons, price, notes, completion_note, employee_id, plan_id }) => ({ date, time: clock(start_min), status, service_name, size_label, addons: (addons ?? []).map((x) => x.name), price, notes, completion_note, done_by: employee_id ? workerName.get(employee_id) ?? "worker" : "Tyler", plan_visit: !!plan_id }));
   const input = [
     `Today is ${dayLabel(today)} (${today}).`,
+    `Standing: ${stand}`,
     `Timing: ${timing({ today, appts, plans, c })}`,
     `Schedule (the dashboard calendar, authoritative): ${schedule({ today, appts, plans, workerName })}`,
     `Money: ${money({ ledger })}`,
@@ -239,6 +272,12 @@ export async function customerBrief(call, customerId, workerName) {
       ? `Other contacts on this account (same household or business, same cars; texts with them are labeled by first name): ${contacts.map((k) => `${k.name}${k.relation ? `, ${k.relation}` : ""}${k.notes ? ` (${k.notes})` : ""}`).join("; ")}`
       : null,
     reminders.length ? `Open reminders Tyler set: ${reminders.map((r) => `${r.due_on} ${r.title}${r.body ? ` (${r.body.slice(0, 160)})` : ""}`).join("; ")}` : null,
+    staffNotes.length ? `Staff notes (newest first): ${staffNotes.map((n) => `${day(n.created_at)} ${n.author_name ?? "staff"}: ${n.body.slice(0, 300)}`).join("; ")}` : null,
+    outreach.length ? `Reach-out log (what Tyler logged, newest first): ${outreach.map((o) => `${o.occurred_on} ${o.outcome.replace(/_/g, " ")}${o.note ? ` (${o.note.slice(0, 160)})` : ""}`).join("; ")}` : null,
+    leads.length ? `Lead record: ${JSON.stringify(leads)}` : null,
+    prev?.suggestion_goal && prev.suggestion_goal !== "none"
+      ? `Last draft (${day(prev.updated_at)}, goal ${prev.suggestion_goal}, ${prev.suggestion_done_at ? `Tyler marked it sent ${day(prev.suggestion_done_at)}` : "not sent"}): ${prev.suggestion_text ?? ""}`
+      : null,
     `CRM record: ${JSON.stringify({ customer: c, vehicles, past_jobs: recent })}`,
     `Text messages, oldest first (${lines.length} most recent):`,
     ...lines,
@@ -269,19 +308,24 @@ export function askClaude(system, input, schema, cwd) {
 
 /** @returns {Promise<{ updated: number, due: number, failed: number }>} */
 export async function summarizeChanged(call, { limit = 40, only = null, log = console.log } = {}) {
-  const [msgs, insights, oneOffs, custs, visits, reviewReminders, workerName, voice] = await Promise.all([
+  const [msgs, insights, oneOffs, custs, visits, reviewReminders, workerName, voice, ...touched] = await Promise.all([
     getAll(call, `customer_messages?select=customer_id,sent_at&order=sent_at.desc${only ? `&customer_id=eq.${only}` : ""}`),
     getAll(call, "customer_insights?select=customer_id,through_message_at,updated_at,suggestion_goal,suggestion_done_at"),
     // one-off visits (weekly plan washes shouldn't re-read a customer every week) + any cancellation
     getAll(call, "appointments?select=customer_id,created_at,completed_at,cancelled_at,source,plan_id&customer_id=not.is.null"),
     // active clients + their visits, so we also draft for anyone owed a review or a rebook even
     // when they have no new texts — every active client gets a text to send, not just texters.
-    getAll(call, "customers?select=id,archived,outreach_status,resume_on,last_contacted_on,review_asked_on,review_left_on&archived=eq.false"),
+    getAll(call, "customers?select=id,updated_at,archived,outreach_status,resume_on,last_contacted_on,review_asked_on,review_left_on&archived=eq.false"),
     getAll(call, "appointments?select=customer_id,date,status&customer_id=not.is.null"),
     // open review-ask reminders (created on detail completion) own the review nudge — don't also draft one
     getAll(call, "reminders?select=customer_id&done_at=is.null&body=like.*g.page/r/*"),
     workerNames(call),
     voiceSample(call),
+    // everything else that changes what the right text is: staff notes, logged reach-outs, reminders, leads
+    getAll(call, "customer_notes?select=customer_id,created_at"),
+    getAll(call, "outreach_log?select=customer_id,created_at"),
+    getAll(call, "reminders?select=customer_id,created_at,done_at&customer_id=not.is.null"),
+    getAll(call, "leads?select=customer_id,created_at,contacted_at&customer_id=not.is.null"),
   ]);
   const reviewReminderSet = new Set(reviewReminders.map((r) => r.customer_id));
   const newest = new Map();
@@ -297,12 +341,19 @@ export async function summarizeChanged(call, { limit = 40, only = null, log = co
     const at = [a.cancelled_at, ...(a.plan_id ? [] : [a.completed_at, a.source !== "recurring" ? a.created_at : null])].filter(Boolean).sort().pop();
     if (at && at > (crmChangedAfter.get(a.customer_id) ?? "")) crmChangedAfter.set(a.customer_id, at);
   }
+  // ...or the record itself moved: the client row was edited (0045), or a note/reach-out/reminder/lead landed.
+  const bump = (id, ...ats) => {
+    for (const at of ats) if (at && new Date(at) > new Date(crmChangedAfter.get(id) ?? 0)) crmChangedAfter.set(id, at);
+  };
+  for (const c of custs) bump(c.id, c.updated_at);
+  for (const r of touched.flat()) bump(r.customer_id, r.created_at, r.done_at, r.contacted_at);
   const stale = (id, newestText) => {
     const c = card.get(id);
     if (!c) return true;
-    if (!c.through_message_at || new Date(newestText) > new Date(c.through_message_at)) return true; // new texts
+    if (newestText && (!c.through_message_at || new Date(newestText) > new Date(c.through_message_at))) return true; // new texts
     const crm = crmChangedAfter.get(id);
-    return !!crm && new Date(crm) > new Date(c.updated_at); // new detail or booking since the card
+    if (crm && new Date(crm) > new Date(c.updated_at)) return true; // the record changed since the card
+    return hasPendingDraft(id) && Date.now() - Date.parse(c.updated_at) > 14 * 86400000; // an unsent draft goes off
   };
   // Last completed detail + whether anything's booked, per customer, for the proactive asks.
   const todayStr = day(new Date().toISOString());
@@ -318,7 +369,9 @@ export async function summarizeChanged(call, { limit = 40, only = null, log = co
   };
   // New texts or a CRM change → always refresh. Plus anyone owed a review or a rebook who doesn't
   // already have a drafted text waiting. Capped by limit; cycles through over nightly runs.
-  const textStale = [...newest].filter(([id, at]) => only || stale(id, at)).map(([id]) => id);
+  // Anyone with texts or a card can go stale (a prospect with a card may have no texts at all).
+  const live = new Set(custs.map((c) => c.id));
+  const textStale = [...new Set([...newest.keys(), ...card.keys()])].filter((id) => only || (live.has(id) && stale(id, newest.get(id))));
   const proactive = only
     ? []
     : custs

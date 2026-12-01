@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { notify } from "@/lib/notify";
-import { computeOutreachDue, type OutreachCustomer } from "@/lib/outreach";
+import { GOAL_LABEL, liveSuggestions, type SuggestionCustomer } from "@/lib/suggestions";
 import { createServiceClient } from "@/lib/supabase/server";
 import { minToLabel, todayYmd } from "@/lib/time";
 import { vehicleLabel, type Reminder, type Vehicle } from "@/lib/types";
@@ -109,35 +109,25 @@ export async function GET(request: Request) {
         .in("id", due.map((r) => r.id));
     }
 
-    // Client outreach queue — same rules as the Today page (src/lib/outreach.ts).
-    const [custQ, lastDoneQ, nextQ, settingsQ] = await Promise.all([
-      db
-        .from("customers")
-        .select("id,name,phone,email,archived,outreach_status,resume_on,last_contacted_on,review_asked_on,review_left_on")
-        .eq("archived", false),
-      db.from("appointments").select("customer_id,date").eq("status", "completed").not("customer_id", "is", null).order("date", { ascending: false }),
+    // Follow-ups — the same drafted texts Today lists (src/lib/suggestions.ts), so the push and
+    // the page never disagree and nothing is pushed that the record doesn't back up.
+    const [custQ, nextQ, cardsQ] = await Promise.all([
+      db.from("customers").select("id,name,phone,archived,outreach_status,last_contacted_on,review_asked_on,review_left_on").eq("archived", false),
       db.from("appointments").select("customer_id,date").eq("status", "scheduled").gte("date", today).not("customer_id", "is", null),
-      db.from("settings").select("value").eq("key", "outreach_after_days").single(),
+      db
+        .from("customer_insights")
+        .select("customer_id,updated_at,suggestion_goal,suggestion_text,suggestion_why,suggest_on,suggestion_done_at")
+        .not("suggestion_goal", "is", null),
     ]);
-    const lastDetail = new Map<string, string>();
-    for (const r of (lastDoneQ.data ?? []) as { customer_id: string; date: string }[]) {
-      if (!lastDetail.has(r.customer_id)) lastDetail.set(r.customer_id, r.date);
-    }
     const nextVisit = new Map<string, string>();
     for (const r of (nextQ.data ?? []) as { customer_id: string; date: string }[]) nextVisit.set(r.customer_id, r.date);
-    const outreachDue = computeOutreachDue({
-      customers: (custQ.data ?? []) as OutreachCustomer[],
-      lastDetail,
-      nextVisit,
-      today,
-      afterDays: Number(settingsQ.data?.value ?? 60),
-    });
+    const outreachDue = liveSuggestions((cardsQ.data ?? []) as never, (custQ.data ?? []) as SuggestionCustomer[], nextVisit, today);
     if (outreachDue.length > 0) {
-      const names = outreachDue.slice(0, 4).map((d) => `${d.name} (${d.days}d)`).join(", ");
+      const names = outreachDue.slice(0, 4).map((d) => `${d.name} (${GOAL_LABEL[d.goal].toLowerCase()})`).join(", ");
       await notify(
         "owner",
-        `Reach out: ${outreachDue.length} client${outreachDue.length === 1 ? "" : "s"}`,
-        `${names}${outreachDue.length > 4 ? "…" : ""} — the full list is on Today.`,
+        `Follow-ups: ${outreachDue.length} text${outreachDue.length === 1 ? "" : "s"} ready`,
+        `${names}${outreachDue.length > 4 ? "…" : ""} — drafted and waiting on Today.`,
         "/",
         { tags: ["telephone_receiver"] }
       );
