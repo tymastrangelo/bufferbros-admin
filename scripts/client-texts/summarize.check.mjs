@@ -1,7 +1,7 @@
 // Runnable check for the proactive-ask selection: `node scripts/client-texts/summarize.check.mjs`
 // Pins when a client with no new texts still gets a drafted review or rebook text.
 import assert from "node:assert";
-import { money, proactiveGoal, schedule, standing } from "./summarize.mjs";
+import { money, proactiveGoal, pushLine, schedule, standing } from "./summarize.mjs";
 
 const T = "2026-10-20";
 const base = { archived: false, outreach_status: "active", resume_on: null, last_contacted_on: null, review_asked_on: null, review_left_on: null };
@@ -62,5 +62,12 @@ assert.match(standing({ appts: [], ledger: [], thread: [] }), /^prospect: no com
 assert.match(standing({ appts: [{ status: "cancelled", date: "2026-10-01" }], ledger: [], thread: [msg(true, "2026-10-20"), msg(true, "2026-07-01")] }), /^prospect: .*Tyler's last 2 texts got no reply \(latest 2026-10-20\); they have never texted back$/);
 assert.match(standing({ appts: [{ status: "scheduled", date: "2026-12-05" }], ledger: [], thread: [msg(false, "2026-11-30")] }), /^new customer: a first visit is booked, none completed yet; they texted last \(2026-11-30\)$/);
 assert.match(standing({ appts: [{ status: "completed", date: "2026-11-15" }, { status: "completed", date: "2026-08-01" }], ledger: [], thread: [msg(true, "2026-11-16"), msg(false, "2026-11-15")] }), /^customer: 2 completed details in the CRM \(first 2026-08-01, last 2026-11-15\); Tyler's last 1 text got no reply \(latest 2026-11-16\)$/);
+
+// Current push: only live with words and an end date that hasn't passed; terms pass through verbatim.
+const pushSet = { push_brief: "Give $20, get $20.\nBook by Dec 31.", push_ends_on: "2026-12-31", referral_credit: "20" };
+assert.equal(pushLine(pushSet, "2026-12-31"), "Current push (Tyler's words; runs through Thursday, Dec 31, 2026-12-31; referral credit is $20 each): Give $20, get $20. / Book by Dec 31.");
+assert.equal(pushLine(pushSet, "2027-01-01"), null); // ended
+assert.equal(pushLine({ ...pushSet, push_ends_on: "" }, "2026-12-01"), null); // no end date = off
+assert.equal(pushLine({ ...pushSet, push_brief: "  " }, "2026-12-01"), null); // nothing to push
 
 console.log("summarize.check.mjs ok");

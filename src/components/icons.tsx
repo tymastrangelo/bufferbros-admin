@@ -10,6 +10,8 @@ export {
   House as IconToday,
   CalendarBlank as IconCalendar,
   UsersThree as IconUsers,
+  Gift as IconGift,
+  Megaphone as IconMegaphone,
   IdentificationBadge as IconTeam,
   Repeat as IconRepeat,
   Wallet as IconDollar,

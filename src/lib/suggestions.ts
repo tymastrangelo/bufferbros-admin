@@ -5,7 +5,7 @@
 // already texted them, or it was marked sent.
 import type { CustomerInsight } from "./types";
 
-export type SuggestionGoal = "reply" | "rebook" | "review" | "check_in" | "call";
+export type SuggestionGoal = "reply" | "rebook" | "review" | "check_in" | "call" | "referral" | "offer";
 
 export const GOAL_LABEL: Record<SuggestionGoal, string> = {
   reply: "Reply",
@@ -13,9 +13,12 @@ export const GOAL_LABEL: Record<SuggestionGoal, string> = {
   review: "Review",
   check_in: "Check in",
   call: "Call",
+  referral: "Referral",
+  offer: "Offer",
 };
-/** Most urgent first: an unanswered customer beats everything; a call means it needs a real talk. */
-const GOAL_ORDER: SuggestionGoal[] = ["reply", "call", "rebook", "review", "check_in"];
+/** Most urgent first: an unanswered customer beats everything; a call means it needs a real talk.
+ *  The current push (Settings → Current push: referral asks, a seasonal offer) goes last. */
+const GOAL_ORDER: SuggestionGoal[] = ["reply", "call", "rebook", "review", "check_in", "offer", "referral"];
 
 export interface SuggestionCustomer {
   id: string;

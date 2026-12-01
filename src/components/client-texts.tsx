@@ -11,7 +11,7 @@ import { money, smsHref, telHref } from "@/lib/format";
 import { GOAL_LABEL, type Suggestion, type SuggestionGoal } from "@/lib/suggestions";
 import { dateOfInstant, fmtDateLong, fmtDateShort, todayYmd } from "@/lib/time";
 import type { CustomerInsight, CustomerContact, CustomerMessage, HelpResult, TextSyncRun } from "@/lib/types";
-import { IconCalendar, IconChats, IconCheckCircle, IconEquals, IconMessage, IconPhone, IconStar, IconWarning, IconWave, type IconComponent } from "./icons";
+import { IconGift, IconMegaphone, IconCalendar, IconChats, IconCheckCircle, IconEquals, IconMessage, IconPhone, IconStar, IconWarning, IconWave, type IconComponent } from "./icons";
 import { Busy, CopyButton, EmptyState, ErrorNote, LiveList, LiveRow, SectionLabel, Sheet } from "./ui";
 
 const MOOD: Record<NonNullable<CustomerInsight["sentiment"]>, { label: string; cls: string; Icon: IconComponent }> = {
@@ -75,7 +75,7 @@ export function TextSyncBar({ run }: { run: TextSyncRun | null }) {
   );
 }
 
-const GOAL_ICON: Record<SuggestionGoal, IconComponent> = { reply: IconChats, rebook: IconCalendar, review: IconStar, check_in: IconWave, call: IconPhone };
+const GOAL_ICON: Record<SuggestionGoal, IconComponent> = { reply: IconChats, rebook: IconCalendar, review: IconStar, check_in: IconWave, call: IconPhone, referral: IconGift, offer: IconMegaphone };
 
 /** Why this follow-up: glyph + word, never color alone. A reply owed or a call needed reads as
  *  needing attention. */

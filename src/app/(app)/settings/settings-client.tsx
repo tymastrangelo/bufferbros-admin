@@ -755,6 +755,9 @@ function OutreachSection({ settings }: { settings: Record<string, string> }) {
   const [reviewDays, setReviewDays] = useState(settings.review_ask_window_days ?? "14");
   const [refCredit, setRefCredit] = useState(settings.referral_credit ?? "10");
   const [makeGood, setMakeGood] = useState(settings.make_good_credit ?? "20");
+  const [pushBrief, setPushBrief] = useState(settings.push_brief ?? "");
+  const [pushEnds, setPushEnds] = useState(settings.push_ends_on ?? "");
+  const pushLive = !!pushBrief.trim() && !!pushEnds && pushEnds >= todayYmd();
   return (
     <Section
       title="Client outreach & referrals"
@@ -784,12 +787,23 @@ function OutreachSection({ settings }: { settings: Record<string, string> }) {
         ledgers when you tap “Credit both” on the new client&apos;s profile. The make-good credit is what “Handle an issue”
         offers off their next visit when it&apos;s on us (we moved them, ran late, or missed something). 0 turns it off.
       </p>
+      <div className="mt-4 grid gap-3 max-w-xl">
+        <Field
+          label="Current push"
+          hint="Say what you want to push, in your own words: the offer, who it's for, the exact terms. Every follow-up draft reads this and works it in where it fits. Only what's written here gets promised."
+        >
+          <textarea className="textarea min-h-40" value={pushBrief} onChange={(e) => setPushBrief(e.target.value)} placeholder="Holiday referral: give $20, get $20…" />
+        </Field>
+        <Field label="Runs through" hint={pushLive ? "On. Drafts pick it up on the next text sync." : "Off until there's a push and an end date that hasn't passed."}>
+          <input type="date" className="input num max-w-48" value={pushEnds} onChange={(e) => setPushEnds(e.target.value)} />
+        </Field>
+      </div>
       <div className="mt-3">
         <SaveButton
           state={state}
           onClick={() =>
             run(() =>
-              saveSettings({ outreach_after_days: afterDays, review_ask_window_days: reviewDays, referral_credit: refCredit, make_good_credit: makeGood })
+              saveSettings({ outreach_after_days: afterDays, review_ask_window_days: reviewDays, referral_credit: refCredit, make_good_credit: makeGood, push_brief: pushBrief.trim(), push_ends_on: pushEnds })
             )
           }
         />

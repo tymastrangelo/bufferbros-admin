@@ -571,9 +571,16 @@ export async function completeAppointment(
     try {
       const { data: cust } = await db
         .from("customers")
-        .select("name, review_left_on, review_asked_on")
+        .select("name, review_left_on, review_asked_on, referred_by, referral_credited_at")
         .eq("id", appt.customer_id)
         .maybeSingle();
+      // A referred client just had a detail and the referral isn't paid out: put the one-tap
+      // "Credit both" on Today so the friend who sent them hears about it while it's fresh.
+      if (cust?.referred_by && !cust.referral_credited_at) {
+        const title = `Credit the referral for ${cust.name}`;
+        const { count: waiting } = await db.from("reminders").select("id", { count: "exact", head: true }).eq("customer_id", appt.customer_id).is("done_at", null).eq("title", title);
+        if (!waiting) await db.from("reminders").insert({ customer_id: appt.customer_id, due_on: todayYmd(), title, body: "Their first detail is done. Open their profile and tap Credit both, then thank whoever sent them." });
+      }
       const askedRecently = !!cust?.review_asked_on && diffDays(cust.review_asked_on, todayYmd()) < 30;
       if (cust && !cust.review_left_on && !askedRecently) {
         const { count } = await db

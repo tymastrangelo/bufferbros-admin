@@ -6,6 +6,7 @@ import { getRole, ownerOnly } from "@/lib/auth";
 import { logOutreach } from "@/lib/actions/relations";
 import { createClient } from "@/lib/supabase/server";
 import { todayYmd } from "@/lib/time";
+import type { SuggestionGoal } from "@/lib/suggestions";
 import type { HelpResult } from "@/lib/types";
 import type { ActionResult } from "./appointments";
 
@@ -78,9 +79,11 @@ export async function requestTextSync(): Promise<ActionResult> {
  * "Mark as sent" on a drafted text: logs the touch the way the Relations card would (a review
  * ask, or a follow-up that resets "last contacted") and clears the draft until the next card.
  */
-export async function markSuggestionSent(customerId: string, goal: "reply" | "rebook" | "review" | "check_in" | "call"): Promise<ActionResult> {
+export async function markSuggestionSent(customerId: string, goal: SuggestionGoal): Promise<ActionResult> {
   if ((await getRole()) !== "owner") return { ok: false, error: "Only the owner can do this." };
-  const logged = await logOutreach({ customerId, outcome: goal === "review" ? "asked_review" : "follow_up" });
+  // A push text is logged by name so the next draft knows they already got this one.
+  const note = goal === "referral" ? "Sent the referral ask (current push)" : goal === "offer" ? "Sent the offer (current push)" : undefined;
+  const logged = await logOutreach({ customerId, outcome: goal === "review" ? "asked_review" : "follow_up", note });
   if (!logged.ok) return logged;
   const db = await createClient();
   // They've been asked now: close any scheduled review reminder so it doesn't ask twice.

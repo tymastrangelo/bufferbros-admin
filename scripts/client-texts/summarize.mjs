@@ -60,7 +60,7 @@ const SCHEMA = {
       additionalProperties: false,
       required: ["goal", "send_on", "text", "why"],
       properties: {
-        goal: { enum: ["reply", "rebook", "review", "check_in", "call", "none"] },
+        goal: { enum: ["reply", "rebook", "review", "check_in", "call", "referral", "offer", "none"] },
         send_on: { type: "string" },
         text: { type: "string" },
         why: { type: "string" },
@@ -78,6 +78,8 @@ Rules:
 - The Standing block says who this person is to the business, from the CRM's own job history. A "prospect" has never had a detail: never thank them for work, never say "again" or "still looking good", never ask for a review, and never use "rebook". The right move for a prospect is whatever the notes, lead record and texts say is open (a quote they are thinking about, a call Tyler promised, a date they said they'd be back), or "none". Only treat a prospect as a past customer when the notes or texts plainly show a finished job from before the CRM, and then say so in the summary.
 - Read everything before choosing: the client's notes, staff notes, the reach-out log, the lead record, open reminders and the last draft. If the notes say how or when they want to be contacted (call, not text; after a date), follow that. If an open reminder contradicts the record (a review ask for someone with no detail), say so in next_step.
 - Do not repeat yourself. "Last draft" is what you suggested before and whether Tyler sent it. If he sent it and they have not answered, do not write the same ask again. If Standing says their last 2 or more texts from Tyler got no reply, another nudge is only right after a real gap (about a month) or a real reason (season starting, a date they gave); otherwise choose "none" with a later send_on in mind, or "call".
+- "Current push", when present, is something Tyler is promoting right now, in his words, with the day it ends. It adds two goals, "referral" and "offer" (below). Anything still open with this person comes first: an unanswered question, a complaint, a visit to confirm, a call Tyler promised. A push text is only right when nothing like that is waiting. Use only the terms written in the push: never add, round or reword an amount, a deadline or a condition, and never offer a push that is not listed. One push text per person: if the Reach-out log or the texts show they already got it, do not send it again. When there is no Current push, never use "referral" or "offer".
+- The Referrals line shows who sent this person to us and who they have sent. If someone they sent has since booked or been credited and the texts show no thank-you from Tyler, thanking them (and telling them their credit is on their account, if it says credited) is a good next text: goal "check_in".
 - The Money block is their balance: a credit means they have prepaid, so never ask them to pay; an amount owed may get one gentle mention only if the texts show Tyler has not already asked.
 - If "Other contacts on this account" is listed, more than one person texts Tyler about the same cars (a spouse, an assistant). Read both threads as one relationship: what one of them agreed to or asked for counts for the account. In the summary and open items say who said what. Write the suggested text to whoever the open conversation is with (usually whoever texted last about it) and start it with that person's first name.
 - A past job's completion_note that starts "Partial visit" means only some of the booked vehicles were done that day and the price was lowered to match. That is normal, not a problem to apologize for. The plan and its later visits are unchanged.
@@ -94,7 +96,9 @@ Rules:
   - "review": Standing shows a completed detail (or the texts plainly show a finished job) and they haven't left a Google review. Never for a prospect. Best a day or two after a fresh detail, but any happy past customer who never reviewed is worth one gentle ask. If they were asked before, only nudge again if it was over a month ago, and gently.
   - "check_in": a seasonal resident coming back, a relationship going quiet, or a prospect with something still open (a quote, a promised follow-up).
   - "call": a call would land better than a text — an unhappy or at-risk customer, a complaint to smooth over, something that needs a real back-and-forth. This only flags that calling is the better move; you STILL write a full text below as the fallback.
-  - "none": they have a visit booked and nothing is pending, Tyler texted them very recently, they declined, or they're do_not_contact.
+  - "referral": only with a Current push that has a referral part. For a happy customer with a completed detail (on a plan, or recently detailed and pleased) and nothing open: ask them to send a friend or neighbor, and say exactly what both get. Never in the same text as a review ask, never to a prospect, never to someone at_risk.
+  - "offer": only with a Current push that has an offer for people like them (for example a plan offer for a past customer who is not on a plan, or for a prospect who showed interest or has an open quote). Make it about them: their car, their last visit, what they asked for. Never to someone already on what is being offered.
+  - "none": they have a visit booked and nothing is pending (and no push fits them), Tyler texted them very recently, they declined, or they're do_not_contact.
   send_on: YYYY-MM-DD. Today if it fits now; otherwise the best future day (when they're due again, back in town, or a day or two after a detail for a review).
   text: for every goal except "none" (INCLUDING "call") write a complete, ready-to-send message. Sound exactly like Tyler: "How Tyler texts" shows his real messages, so copy their length, tone, capitalization, punctuation and emoji habits; casual, never corporate or salesy. Keep it to 1 to 3 short sentences, under 280 characters not counting a link. Warm, specific to them (their car or last visit if it fits naturally), one clear ask. For a review include ${REVIEW_LINK}. For rebooking, offer to set a time or share bufferbros.org/booking (exactly that link), and when it fits suggest a recurring plan so they stay on the schedule. For "call", still write a warm text that fits the situation (it may gently offer to hop on a quick call). Never promise specific openings; if they said which days work for them, mention those days. Never invent prices, discounts, dates or facts. Empty string when goal is "none".
   why: one short sentence on why this follow-up, now.
@@ -233,9 +237,9 @@ export const workerNames = async (call) => new Map((await getAll(call, "employee
 
 /** Everything the dashboard knows about one customer, in prompt form: timing, the calendar,
  *  money, open reminders, the CRM record with past jobs, and the latest 200 texts. */
-export async function customerBrief(call, customerId, workerName) {
+export async function customerBrief(call, customerId, workerName, push = null) {
   const [[c], vehicles, appts, plans, thread, ledger, reminders, contacts, staffNotes, outreach, leads, [prev]] = await Promise.all([
-    call(`customers?id=eq.${customerId}&select=name,email,created_at,addresses,site_notes,notes,tags,outreach_status,resume_on,last_contacted_on,review_asked_on,review_left_on,acquired_via`),
+    call(`customers?id=eq.${customerId}&select=name,email,created_at,addresses,site_notes,notes,tags,outreach_status,resume_on,last_contacted_on,review_asked_on,review_left_on,acquired_via,referred_by,referral_credited_at`),
     call(`vehicles?customer_id=eq.${customerId}&select=kind,year,make,model,color,size_id,length_ft,notes`),
     call(`appointments?customer_id=eq.${customerId}&select=date,start_min,duration_min,status,service_name,size_label,addons,price,address,notes,completion_note,employee_id,plan_id,source&order=date.desc&limit=30`),
     call(`plans?customer_id=eq.${customerId}&select=id,cadence,interval_days,status,per_visit_price,preferred_dow,preferred_min,duration_min,employee_id,starts_on,ends_on,billing_note,notes`),
@@ -249,6 +253,20 @@ export async function customerBrief(call, customerId, workerName) {
     call(`customer_insights?customer_id=eq.${customerId}&select=updated_at,suggestion_goal,suggestion_text,suggest_on,suggestion_done_at`),
   ]);
   if (!c) throw new Error(`customer ${customerId} not found`);
+  // The referral chain: who sent them, and who they've sent (with whether that friend has booked or been credited).
+  const { referred_by, referral_credited_at, ...record } = c;
+  const [sentBy, sent] = await Promise.all([
+    referred_by ? call(`customers?id=eq.${referred_by}&select=name`) : [],
+    call(`customers?referred_by=eq.${customerId}&select=name,created_at,referral_credited_at,appointments(date,status)`),
+  ]);
+  const referrals = [
+    sentBy[0] ? `referred by ${sentBy[0].name}${referral_credited_at ? " (both credited)" : " (referral credit not given yet)"}` : null,
+    ...sent.map((f) => {
+      const done = f.appointments.filter((a) => a.status === "completed").map((a) => a.date).sort().at(-1);
+      const next = f.appointments.filter((a) => a.status === "scheduled").map((a) => a.date).sort()[0];
+      return `sent us ${f.name} (added ${day(f.created_at)}; ${done ? `detail completed ${done}` : next ? `first visit booked ${next}` : "nothing booked yet"}; ${f.referral_credited_at ? `both credited ${day(f.referral_credited_at)}` : "not credited yet"})`;
+    }),
+  ].filter(Boolean);
   const first = c.name.split(/\s+/)[0];
   // Two threads, one account: every line says who is talking (and who Tyler was answering).
   const other = new Map(contacts.map((k) => [k.id, k.name.split(/\s+/)[0]]));
@@ -264,6 +282,7 @@ export async function customerBrief(call, customerId, workerName) {
   const recent = appts.filter((a) => a.date < today || a.status !== "scheduled").map(({ date, start_min, status, service_name, size_label, addons, price, notes, completion_note, employee_id, plan_id }) => ({ date, time: clock(start_min), status, service_name, size_label, addons: (addons ?? []).map((x) => x.name), price, notes, completion_note, done_by: employee_id ? workerName.get(employee_id) ?? "worker" : "Tyler", plan_visit: !!plan_id }));
   const input = [
     `Today is ${dayLabel(today)} (${today}).`,
+    push,
     `Standing: ${stand}`,
     `Timing: ${timing({ today, appts, plans, c })}`,
     `Schedule (the dashboard calendar, authoritative): ${schedule({ today, appts, plans, workerName })}`,
@@ -271,6 +290,7 @@ export async function customerBrief(call, customerId, workerName) {
     contacts.length
       ? `Other contacts on this account (same household or business, same cars; texts with them are labeled by first name): ${contacts.map((k) => `${k.name}${k.relation ? `, ${k.relation}` : ""}${k.notes ? ` (${k.notes})` : ""}`).join("; ")}`
       : null,
+    referrals.length ? `Referrals: ${referrals.join("; ")}` : null,
     reminders.length ? `Open reminders Tyler set: ${reminders.map((r) => `${r.due_on} ${r.title}${r.body ? ` (${r.body.slice(0, 160)})` : ""}`).join("; ")}` : null,
     staffNotes.length ? `Staff notes (newest first): ${staffNotes.map((n) => `${day(n.created_at)} ${n.author_name ?? "staff"}: ${n.body.slice(0, 300)}`).join("; ")}` : null,
     outreach.length ? `Reach-out log (what Tyler logged, newest first): ${outreach.map((o) => `${o.occurred_on} ${o.outcome.replace(/_/g, " ")}${o.note ? ` (${o.note.slice(0, 160)})` : ""}`).join("; ")}` : null,
@@ -278,7 +298,7 @@ export async function customerBrief(call, customerId, workerName) {
     prev?.suggestion_goal && prev.suggestion_goal !== "none"
       ? `Last draft (${day(prev.updated_at)}, goal ${prev.suggestion_goal}, ${prev.suggestion_done_at ? `Tyler marked it sent ${day(prev.suggestion_done_at)}` : "not sent"}): ${prev.suggestion_text ?? ""}`
       : null,
-    `CRM record: ${JSON.stringify({ customer: c, vehicles, past_jobs: recent })}`,
+    `CRM record: ${JSON.stringify({ customer: record, vehicles, past_jobs: recent })}`,
     `Text messages, oldest first (${lines.length} most recent):`,
     ...lines,
   ]
@@ -306,21 +326,31 @@ export function askClaude(system, input, schema, cwd) {
   return res.structured_output;
 }
 
+/** Settings → Current push, as the prompt line, or null when there is none or it has ended.
+ *  Pure; pinned by summarize.check.mjs. */
+export function pushLine(settings, today) {
+  const brief = (settings.push_brief ?? "").trim();
+  const ends = settings.push_ends_on ?? "";
+  if (!brief || !/^\d{4}-\d{2}-\d{2}$/.test(ends) || ends < today) return null;
+  return `Current push (Tyler's words; runs through ${dayLabel(ends)}, ${ends}; referral credit is ${usd(settings.referral_credit ?? 0)} each): ${brief.replace(/\s*\n+\s*/g, " / ")}`;
+}
+
 /** @returns {Promise<{ updated: number, due: number, failed: number }>} */
 export async function summarizeChanged(call, { limit = 40, only = null, log = console.log } = {}) {
-  const [msgs, insights, oneOffs, custs, visits, reviewReminders, workerName, voice, ...touched] = await Promise.all([
+  const [msgs, insights, oneOffs, custs, visits, reviewReminders, workerName, voice, settingRows, ...touched] = await Promise.all([
     getAll(call, `customer_messages?select=customer_id,sent_at&order=sent_at.desc${only ? `&customer_id=eq.${only}` : ""}`),
     getAll(call, "customer_insights?select=customer_id,through_message_at,updated_at,suggestion_goal,suggestion_done_at"),
     // one-off visits (weekly plan washes shouldn't re-read a customer every week) + any cancellation
     getAll(call, "appointments?select=customer_id,created_at,completed_at,cancelled_at,source,plan_id&customer_id=not.is.null"),
     // active clients + their visits, so we also draft for anyone owed a review or a rebook even
     // when they have no new texts — every active client gets a text to send, not just texters.
-    getAll(call, "customers?select=id,updated_at,archived,outreach_status,resume_on,last_contacted_on,review_asked_on,review_left_on&archived=eq.false"),
+    getAll(call, "customers?select=id,updated_at,referred_by,archived,outreach_status,resume_on,last_contacted_on,review_asked_on,review_left_on&archived=eq.false"),
     getAll(call, "appointments?select=customer_id,date,status&customer_id=not.is.null"),
     // open review-ask reminders (created on detail completion) own the review nudge — don't also draft one
     getAll(call, "reminders?select=customer_id&done_at=is.null&body=like.*g.page/r/*"),
     workerNames(call),
     voiceSample(call),
+    call("settings?key=in.(push_brief,push_ends_on,push_set_at,referral_credit)&select=key,value"),
     // everything else that changes what the right text is: staff notes, logged reach-outs, reminders, leads
     getAll(call, "customer_notes?select=customer_id,created_at"),
     getAll(call, "outreach_log?select=customer_id,created_at"),
@@ -345,7 +375,14 @@ export async function summarizeChanged(call, { limit = 40, only = null, log = co
   const bump = (id, ...ats) => {
     for (const at of ats) if (at && new Date(at) > new Date(crmChangedAfter.get(id) ?? 0)) crmChangedAfter.set(id, at);
   };
-  for (const c of custs) bump(c.id, c.updated_at);
+  for (const c of custs) {
+    bump(c.id, c.updated_at);
+    if (c.referred_by) bump(c.referred_by, c.updated_at); // their friend booked / got credited: time to say thanks
+  }
+  // The current push (Settings): a new or edited one re-reads everyone once; an ended one retires its drafts.
+  const settings = Object.fromEntries(settingRows.map((r) => [r.key, r.value]));
+  const push = pushLine(settings, day(new Date().toISOString()));
+  const pushDraft = (c) => (c.suggestion_goal === "referral" || c.suggestion_goal === "offer") && !c.suggestion_done_at;
   for (const r of touched.flat()) bump(r.customer_id, r.created_at, r.done_at, r.contacted_at);
   const stale = (id, newestText) => {
     const c = card.get(id);
@@ -353,6 +390,7 @@ export async function summarizeChanged(call, { limit = 40, only = null, log = co
     if (newestText && (!c.through_message_at || new Date(newestText) > new Date(c.through_message_at))) return true; // new texts
     const crm = crmChangedAfter.get(id);
     if (crm && new Date(crm) > new Date(c.updated_at)) return true; // the record changed since the card
+    if (push ? settings.push_set_at && new Date(settings.push_set_at) > new Date(c.updated_at) : pushDraft(c)) return true;
     return hasPendingDraft(id) && Date.now() - Date.parse(c.updated_at) > 14 * 86400000; // an unsent draft goes off
   };
   // Last completed detail + whether anything's booked, per customer, for the proactive asks.
@@ -385,7 +423,7 @@ export async function summarizeChanged(call, { limit = 40, only = null, log = co
   for (const [customerId, through] of due) {
     let c, today, card;
     try {
-      const brief = await customerBrief(call, customerId, workerName);
+      const brief = await customerBrief(call, customerId, workerName, push);
       ({ c, today } = brief);
       card = askClaude(SYSTEM, `${voiceBlock(voice)}\n${brief.input}`, SCHEMA, work);
     } catch (e) {
@@ -394,6 +432,7 @@ export async function summarizeChanged(call, { limit = 40, only = null, log = co
     }
     const { suggestion: s, ...rest } = card;
     s.text = s.text.replace(/bufferbros\.org\/book(?!ing)/g, "bufferbros.org/booking"); // the model sometimes shortens the link
+    if (!push && (s.goal === "referral" || s.goal === "offer")) s.goal = "none"; // no push, no push text
     const sendOn = /^\d{4}-\d{2}-\d{2}$/.test(s.send_on) ? s.send_on : today;
     try {
       // One bad card (e.g. a goal a check constraint doesn't allow yet) must not abort the whole run.
