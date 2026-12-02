@@ -1,7 +1,7 @@
 // Runnable check for the proactive-ask selection: `node scripts/client-texts/summarize.check.mjs`
 // Pins when a client with no new texts still gets a drafted review or rebook text.
 import assert from "node:assert";
-import { money, proactiveGoal, pushLine, schedule, standing } from "./summarize.mjs";
+import { money, offerPush, proactiveGoal, pushLine, schedule, standing } from "./summarize.mjs";
 
 const T = "2026-10-20";
 const base = { archived: false, outreach_status: "active", resume_on: null, last_contacted_on: null, review_asked_on: null, review_left_on: null };
@@ -69,5 +69,12 @@ assert.equal(pushLine(pushSet, "2026-12-31"), "Current push (Tyler's words; runs
 assert.equal(pushLine(pushSet, "2027-01-01"), null); // ended
 assert.equal(pushLine({ ...pushSet, push_ends_on: "" }, "2026-12-01"), null); // no end date = off
 assert.equal(pushLine({ ...pushSet, push_brief: "  " }, "2026-12-01"), null); // nothing to push
+
+// The live offer feeds the push: tokens filled, end date and edit time carried, nothing when no brief.
+const off = { push_brief: "Plan offer: {pct}% off the first detail by {ends}.", ends_on: "2026-12-31", plan_discount_pct: 20, updated_at: "2026-12-02T17:00:00Z" };
+assert.deepEqual(offerPush(off, "10"), { push_brief: "Plan offer: 20% off the first detail by Dec 31.", push_ends_on: "2026-12-31", push_set_at: "2026-12-02T17:00:00Z" });
+assert.equal(offerPush({ ...off, plan_discount_pct: null }, "10").push_brief, "Plan offer: 10% off the first detail by Dec 31.");
+assert.deepEqual(offerPush(undefined), {});
+assert.deepEqual(offerPush({ ...off, push_brief: " " }), {});
 
 console.log("summarize.check.mjs ok");

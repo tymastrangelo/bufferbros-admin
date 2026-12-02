@@ -58,5 +58,9 @@ export {
   Warning as IconWarning,
   ChartBar as IconChart,
   Camera as IconCamera,
+  // offers (Marketing → Offers)
+  Tag as IconTag,
+  Copy as IconCopy,
+  CalendarCheck as IconCalendarCheck,
 } from "@phosphor-icons/react/ssr";
 export type { Icon as IconComponent } from "@phosphor-icons/react";

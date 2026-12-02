@@ -37,7 +37,7 @@ const catalog: Catalog = {
     },
   ],
   planPricing: [],
-  rules: { ceramicLeadDays: 7, ceramicDepositPct: 50, planInitialDiscountPct: 10, prepayDiscountPct: 5, multiCarDiscountPct: 5 },
+  rules: { ceramicLeadDays: 7, ceramicDepositPct: 50, planInitialDiscountPct: 10, planInitialDiscountBasePct: 10, prepayDiscountPct: 5, multiCarDiscountPct: 5 },
 };
 
 // Two cars = each quoted at its own size, summed — flat AND per-size add-ons apply per car.

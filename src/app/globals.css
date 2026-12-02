@@ -12,6 +12,7 @@
   --color-ink-2: light-dark(#46505e, #a3adbb);
   --color-faint: light-dark(#656e7c, #8590a0); /* ≥4.5:1 on card/surface/muted, both themes */
   --color-on-ink: light-dark(#ffffff, #0a0e14); /* text sitting on a bg-ink fill */
+  --color-knob: #ffffff; /* switch knob — white in both themes, like iOS */
 
   /* surfaces, back to front */
   --color-surface: light-dark(#f5f7fa, #0a0d12); /* page */
@@ -446,6 +447,23 @@
     background-position: right 10px center;
     padding-right: 30px;
   }
+
+  /* Switch: <input type="checkbox" role="switch">, only in a list row (HIG toggles.md › Mobile).
+     The knob's side carries the state, the fill backs it up (toggles.md › Best practices: not color
+     alone); faint/brand tracks hold ≥3:1 against the card and the white knob in both themes. */
+  input[type="checkbox"][role="switch"] {
+    appearance: none;
+    flex-shrink: 0;
+    width: 44px;
+    height: 26px;
+    margin: 0;
+    border-radius: 999px;
+    cursor: pointer;
+    background: var(--color-faint) radial-gradient(circle closest-side, var(--color-knob) 82%, transparent 90%) no-repeat left center / 26px 26px;
+    transition: background-color var(--dur-fast) ease, background-position var(--dur-base) var(--ease-out);
+  }
+  input[type="checkbox"][role="switch"]:checked { background-color: var(--color-brand); background-position: right center; }
+  input[type="checkbox"][role="switch"]:disabled { opacity: 0.45; cursor: default; }
 
   /* ── Chips ──────────────────────────────────────────────────────────── */
   .chip {

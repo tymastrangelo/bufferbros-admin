@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { BlockSheet } from "@/components/block-sheet";
@@ -19,6 +20,7 @@ import {
   sendTestEmail,
   saveServiceChecklist,
 } from "@/lib/actions/settings";
+import { fmtMonthDay, type Offer } from "@/lib/offers";
 import { createClient } from "@/lib/supabase/client";
 import { fmtDateShort, minToLabel, todayYmd, WEEKDAYS } from "@/lib/time";
 import type { Block, PlanCadence, PlanPricing, Service, ServicePricing, SizeId, WeeklyHours } from "@/lib/types";
@@ -96,6 +98,7 @@ export function SettingsClient({
   hours,
   blocks,
   settings,
+  liveOffer,
   emailFrom,
   userEmail,
   larp,
@@ -106,6 +109,7 @@ export function SettingsClient({
   hours: WeeklyHours[];
   blocks: Block[];
   settings: Record<string, string>;
+  liveOffer: Offer | null;
   emailFrom: string;
   userEmail: string;
   larp: boolean;
@@ -120,7 +124,7 @@ export function SettingsClient({
           <CeramicSection pricing={pricing} settings={settings} />
           <BoatSection pricing={pricing} settings={settings} />
           <AddonsSection services={services} pricing={pricing} />
-          <PlanPricingSection planPricing={planPricing} settings={settings} />
+          <PlanPricingSection planPricing={planPricing} settings={settings} liveOffer={liveOffer} />
         </SettingsGroup>
         <SettingsGroup label="Schedule & booking">
           <HoursSection hours={hours} settings={settings} />
@@ -668,7 +672,15 @@ function AddonsSection({ services, pricing }: { services: Service[]; pricing: Se
   );
 }
 
-function PlanPricingSection({ planPricing, settings }: { planPricing: PlanPricing[]; settings: Record<string, string> }) {
+function PlanPricingSection({
+  planPricing,
+  settings,
+  liveOffer,
+}: {
+  planPricing: PlanPricing[];
+  settings: Record<string, string>;
+  liveOffer: Offer | null;
+}) {
   const { state, run } = useSave();
   const [rows, setRows] = useState(() => new Map(planPricing.map((p) => [`${p.cadence}:${p.size_id}`, p.price])));
   const [initialPct, setInitialPct] = useState(settings.plan_initial_discount_pct ?? "10");
@@ -723,8 +735,17 @@ function PlanPricingSection({ planPricing, settings }: { planPricing: PlanPricin
           <input type="number" min={0} max={100} className="input num" value={multiCarPct} onChange={(e) => setMultiCarPct(e.target.value)} />
         </label>
       </div>
+      {liveOffer?.plan_discount_pct != null && (
+        <p className="note note-brand mt-3 text-dense">
+          {liveOffer.name} is setting this to {liveOffer.plan_discount_pct}% through {fmtMonthDay(liveOffer.ends_on)}.{" "}
+          <Link href={`/marketing/offers?offer=${liveOffer.id}`} className="link">
+            Open the offer
+          </Link>
+        </p>
+      )}
       <p className="text-dense text-ink-2 mt-1.5">
-        Initial detail: every new plan client starts with a full Standard Detail at this discount. Prepay: applies when a
+        Initial detail: every new plan client starts with a full Standard Detail at this discount, unless a live offer in
+        Marketing replaces it. Prepay: applies when a
         client pays a quarter (or more) of visits up front. Multi-car: off the suggested per-visit price when a plan
         covers 2+ cars cleaned in the same visit.
       </p>
@@ -755,9 +776,6 @@ function OutreachSection({ settings }: { settings: Record<string, string> }) {
   const [reviewDays, setReviewDays] = useState(settings.review_ask_window_days ?? "14");
   const [refCredit, setRefCredit] = useState(settings.referral_credit ?? "10");
   const [makeGood, setMakeGood] = useState(settings.make_good_credit ?? "20");
-  const [pushBrief, setPushBrief] = useState(settings.push_brief ?? "");
-  const [pushEnds, setPushEnds] = useState(settings.push_ends_on ?? "");
-  const pushLive = !!pushBrief.trim() && !!pushEnds && pushEnds >= todayYmd();
   return (
     <Section
       title="Client outreach & referrals"
@@ -785,25 +803,14 @@ function OutreachSection({ settings }: { settings: Record<string, string> }) {
         Active clients surface on Today once their last detail and last touch are both older than the reach-out window
         and nothing is booked. Fresh details stay in the review-ask list this many days. Referral credit lands on both
         ledgers when you tap “Credit both” on the new client&apos;s profile. The make-good credit is what “Handle an issue”
-        offers off their next visit when it&apos;s on us (we moved them, ran late, or missed something). 0 turns it off.
+        offers off their next visit when it&apos;s on us (we moved them, ran late, or missed something). 0 turns it off. What follow-up texts promote now lives with each offer, in Marketing, under Offers.
       </p>
-      <div className="mt-4 grid gap-3 max-w-xl">
-        <Field
-          label="Current push"
-          hint="Say what you want to push, in your own words: the offer, who it's for, the exact terms. Every follow-up draft reads this and works it in where it fits. Only what's written here gets promised."
-        >
-          <textarea className="textarea min-h-40" value={pushBrief} onChange={(e) => setPushBrief(e.target.value)} placeholder="Holiday referral: give $20, get $20…" />
-        </Field>
-        <Field label="Runs through" hint={pushLive ? "On. Drafts pick it up on the next text sync." : "Off until there's a push and an end date that hasn't passed."}>
-          <input type="date" className="input num max-w-48" value={pushEnds} onChange={(e) => setPushEnds(e.target.value)} />
-        </Field>
-      </div>
       <div className="mt-3">
         <SaveButton
           state={state}
           onClick={() =>
             run(() =>
-              saveSettings({ outreach_after_days: afterDays, review_ask_window_days: reviewDays, referral_credit: refCredit, make_good_credit: makeGood, push_brief: pushBrief.trim(), push_ends_on: pushEnds })
+              saveSettings({ outreach_after_days: afterDays, review_ask_window_days: reviewDays, referral_credit: refCredit, make_good_credit: makeGood })
             )
           }
         />

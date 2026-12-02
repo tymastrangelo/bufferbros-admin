@@ -31,8 +31,6 @@ export async function saveSettings(entries: Record<string, string>): Promise<Act
   const denied = await ownerOnly("change settings");
   if (denied) return denied;
   const db = await createClient();
-  // A new or edited push re-drafts every client's follow-up once (scripts/client-texts/summarize.mjs).
-  if ("push_brief" in entries) entries = { ...entries, push_set_at: new Date().toISOString() };
   const { error } = await db
     .from("settings")
     .upsert(Object.entries(entries).map(([key, value]) => ({ key, value })));

@@ -56,7 +56,10 @@ export interface Catalog {
   rules: {
     ceramicLeadDays: number;
     ceramicDepositPct: number;
+    /** What a plan's first detail is discounted today: a live offer's discount, else the base. */
     planInitialDiscountPct: number;
+    /** settings.plan_initial_discount_pct — what applies when no offer overrides it. */
+    planInitialDiscountBasePct: number;
     prepayDiscountPct: number;
     /** Off a plan's per-visit price when 2+ cars are cleaned in the same visit. */
     multiCarDiscountPct: number;

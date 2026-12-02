@@ -338,7 +338,7 @@ function Settings({ employee }: { employee: Employee }) {
           <span className="block text-sm font-medium">Takes online bookings</span>
           <span className="block text-xs text-ink-2">The website offers times when they&apos;re free. Their name never shows online.</span>
         </span>
-        <input type="checkbox" role="switch" className="h-5 w-9" checked={web} onChange={(e) => setWeb(e.target.checked)} />
+        <input type="checkbox" role="switch" checked={web} onChange={(e) => setWeb(e.target.checked)} />
       </label>
       <div className="flex items-center gap-2">
         <SuccessButton state={state} onClick={save} disabled={!dirty}>

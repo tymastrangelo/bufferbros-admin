@@ -2,7 +2,9 @@
 import "server-only";
 import type { Catalog } from "./catalog";
 import { getViewAs } from "./auth";
+import { effectivePlanDiscountPct, liveOffer, normalizeOffer, type Offer } from "./offers";
 import { createClient } from "./supabase/server";
+import { todayYmd } from "./time";
 import type { Employee, PlanCadence, ServicePricing, SizeId } from "./types";
 
 /** service_pricing size_id → display name for the boat detail's per-foot service menu. */
@@ -18,11 +20,12 @@ export const BOAT_COMPONENT_NAMES: Record<string, string> = {
 
 export async function getCatalog(): Promise<Catalog> {
   const db = await createClient();
-  const [{ data: pricing }, { data: services }, { data: planPricing }, { data: settingRows }] = await Promise.all([
+  const [{ data: pricing }, { data: services }, { data: planPricing }, { data: settingRows }, live] = await Promise.all([
     db.from("service_pricing").select("*"),
     db.from("services").select("*").eq("active", true).order("sort"),
     db.from("plan_pricing").select("*"),
     db.from("settings").select("*"),
+    getLiveOffer(),
   ]);
   const settings = Object.fromEntries(((settingRows ?? []) as { key: string; value: string }[]).map((r) => [r.key, r.value]));
   const num = (key: string, fallback: number) => {
@@ -100,7 +103,9 @@ export async function getCatalog(): Promise<Catalog> {
     rules: {
       ceramicLeadDays: num("ceramic_lead_days", 7),
       ceramicDepositPct: num("ceramic_deposit_pct", 50),
-      planInitialDiscountPct: num("plan_initial_discount_pct", 10),
+      // The one place the first-plan-detail discount is decided: a live offer replaces the base.
+      planInitialDiscountPct: effectivePlanDiscountPct(live, num("plan_initial_discount_pct", 10)),
+      planInitialDiscountBasePct: num("plan_initial_discount_pct", 10),
       prepayDiscountPct: num("prepay_discount_pct", 5),
       multiCarDiscountPct: num("multi_car_discount_pct", 5),
     },
@@ -110,6 +115,13 @@ export async function getCatalog(): Promise<Catalog> {
       price: Number(p.price),
     })),
   };
+}
+
+/** The offer running today (Marketing → Offers), or null. Real data in LARP too: not a FAKE_TABLE. */
+export async function getLiveOffer(): Promise<Offer | null> {
+  const db = await createClient();
+  const { data } = await db.from("offers").select("*").eq("active", true);
+  return liveOffer(((data ?? []) as Offer[]).map(normalizeOffer), todayYmd());
 }
 
 export async function getActiveEmployees(): Promise<Employee[]> {

@@ -329,7 +329,20 @@ export function askClaude(system, input, schema, cwd) {
   return res.structured_output;
 }
 
-/** Settings → Current push, as the prompt line, or null when there is none or it has ended.
+/** The live offer row → the push fields pushLine reads. {pct} and {ends} are filled the same way
+ *  the website and the dashboard preview fill them. Editing the offer re-drafts everyone once. */
+export function offerPush(offer, basePct) {
+  if (!offer?.push_brief?.trim()) return {};
+  const ends = new Date(`${offer.ends_on}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
+  const pct = offer.plan_discount_pct ?? basePct ?? "";
+  return {
+    push_brief: offer.push_brief.replaceAll("{pct}", String(Number(pct))).replaceAll("{ends}", ends),
+    push_ends_on: offer.ends_on,
+    push_set_at: offer.updated_at,
+  };
+}
+
+/** The current push (the live offer), as the prompt line, or null when there is none or it has ended.
  *  Pure; pinned by summarize.check.mjs. */
 export function pushLine(settings, today) {
   const brief = (settings.push_brief ?? "").trim();
@@ -340,7 +353,7 @@ export function pushLine(settings, today) {
 
 /** @returns {Promise<{ updated: number, due: number, failed: number }>} */
 export async function summarizeChanged(call, { limit = 40, only = null, log = console.log } = {}) {
-  const [msgs, insights, oneOffs, custs, visits, reviewReminders, workerName, voice, settingRows, ...touched] = await Promise.all([
+  const [msgs, insights, oneOffs, custs, visits, reviewReminders, workerName, voice, settingRows, liveOffers, ...touched] = await Promise.all([
     getAll(call, `customer_messages?select=customer_id,sent_at&order=sent_at.desc${only ? `&customer_id=eq.${only}` : ""}`),
     getAll(call, "customer_insights?select=customer_id,through_message_at,updated_at,suggestion_goal,suggestion_done_at"),
     // one-off visits (weekly plan washes shouldn't re-read a customer every week) + any cancellation
@@ -353,7 +366,9 @@ export async function summarizeChanged(call, { limit = 40, only = null, log = co
     getAll(call, "reminders?select=customer_id&done_at=is.null&body=like.*g.page/r/*"),
     workerNames(call),
     voiceSample(call),
-    call("settings?key=in.(push_brief,push_ends_on,push_set_at,referral_credit)&select=key,value"),
+    call("settings?key=in.(referral_credit,plan_initial_discount_pct)&select=key,value"),
+    // The live offer (Marketing → Offers, migration 0049) carries what to push and until when.
+    call("rpc/live_offer", { method: "POST", body: {} }),
     // everything else that changes what the right text is: staff notes, logged reach-outs, reminders, leads
     getAll(call, "customer_notes?select=customer_id,created_at"),
     getAll(call, "outreach_log?select=customer_id,created_at"),
@@ -383,7 +398,7 @@ export async function summarizeChanged(call, { limit = 40, only = null, log = co
     if (c.referred_by) bump(c.referred_by, c.updated_at); // their friend booked / got credited: time to say thanks
   }
   // The current push (Settings): a new or edited one re-reads everyone once; an ended one retires its drafts.
-  const settings = Object.fromEntries(settingRows.map((r) => [r.key, r.value]));
+  const settings = { ...Object.fromEntries(settingRows.map((r) => [r.key, r.value])), ...offerPush([liveOffers].flat()[0], settingRows.find((r) => r.key === "plan_initial_discount_pct")?.value) };
   const push = pushLine(settings, day(new Date().toISOString()));
   const pushDraft = (c) => (c.suggestion_goal === "referral" || c.suggestion_goal === "offer") && !c.suggestion_done_at;
   for (const r of touched.flat()) bump(r.customer_id, r.created_at, r.done_at, r.contacted_at);
